@@ -1,0 +1,195 @@
+name: Upstream
+
+# OpenAI publishes to its apt repository whenever it likes, so this polls
+# hourly rather than waits for a webhook it will never get. It is the
+# repository's release: a new upstream version is the only thing that tags,
+# besides a pinned version that has no tag yet (the first one, or one whose
+# publish failed), which is verified and tagged as it is.
+#
+# The Codex CLI moves with it. Each desktop release bundles the CLI its agent
+# runs, and codex/sources.json is regenerated from that binary in the same
+# step, so the two land, and are tagged, together. When the desktop release
+# is out before the matching CLI release is on GitHub, nothing lands and the
+# next run tries again.
+#
+# The version only reaches main after it has actually built and run on both
+# architectures. That is why this pushes straight to main instead of opening
+# a pull request: a PR raised by GITHUB_TOKEN does not trigger workflows, so
+# an auto-merged one would land unverified.
+#
+# The weekly move of the flake's inputs is the Weekly update, in update.yml.
+# Both commit to main, so they share the concurrency group "update".
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      updated: ${{ steps.update.outputs.updated }}
+      version: ${{ steps.update.outputs.version }}
+      previous: ${{ steps.update.outputs.previous }}
+      codex: ${{ steps.update.outputs.codex }}
+      previous_codex: ${{ steps.update.outputs.previous_codex }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check OpenAI's apt repository for a newer release
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          previous="$(jq -r .version sources.json)"
+          echo "previous=$previous" >>"$GITHUB_OUTPUT"
+
+          previous_codex="$(jq -r .version codex/sources.json)"
+          echo "previous_codex=$previous_codex" >>"$GITHUB_OUTPUT"
+
+          nix develop --command ./scripts/update.sh
+
+          status=0
+          nix develop --command ./scripts/update-codex.sh || status=$?
+          if [ "$status" -eq 75 ]; then
+            # The desktop release is ahead of GitHub. Land neither.
+            new="$(jq -r .version sources.json)"
+            git checkout -- sources.json codex/sources.json
+            echo "updated=false" >>"$GITHUB_OUTPUT"
+            echo "\`$new\` is out, but the Codex CLI it ships is not released on GitHub yet; staying at \`$previous\`." \
+              >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || exit "$status"
+
+          version="$(jq -r .version sources.json)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          codex="$(jq -r .version codex/sources.json)"
+          echo "codex=$codex" >>"$GITHUB_OUTPUT"
+
+          if ! git diff --quiet -- sources.json codex/sources.json; then
+            echo "updated=true" >>"$GITHUB_OUTPUT"
+            echo "\`$previous\` -> \`$version\` (codex \`$previous_codex\` -> \`$codex\`)" >>"$GITHUB_STEP_SUMMARY"
+          elif ! git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "updated=true" >>"$GITHUB_OUTPUT"
+            echo "Already at $previous, which has no tag yet: verifying and tagging it." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "updated=false" >>"$GITHUB_OUTPUT"
+            echo "Already at $previous." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the candidate sources files
+        if: steps.update.outputs.updated == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sources
+          path: |
+            sources.json
+            codex/sources.json
+          retention-days: 1
+
+  verify:
+    needs: check
+    if: needs.check.outputs.updated == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            system: x86_64-linux
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+
+      - uses: ./.github/actions/build
+        with:
+          system: ${{ matrix.system }}
+          cachix-name: ${{ vars.CACHIX_NAME }}
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: [check, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sources
+
+      - name: Commit, tag and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PREVIOUS: ${{ needs.check.outputs.previous }}
+          CODEX: ${{ needs.check.outputs.codex }}
+          PREVIOUS_CODEX: ${{ needs.check.outputs.previous_codex }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Checked before anything is pushed, so that a version that went
+          # backwards upstream fails here rather than after main has moved.
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::v$VERSION is already tagged"
+            exit 1
+          fi
+
+          git add sources.json codex/sources.json
+          if ! git diff --cached --quiet; then
+            git commit \
+              -m "codex-desktop: $PREVIOUS -> $VERSION (codex $PREVIOUS_CODEX -> $CODEX)" \
+              -m "Hashes taken from OpenAI's signed apt index, and for the Codex CLI from its Sigstore-signed GitHub release, checked byte for byte against the build the app ships. Built and run on x86_64-linux and aarch64-linux before landing."
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+
+          # A tag per release, so a consumer can pin one exactly.
+          git tag -a "v$VERSION" -m "codex-desktop $VERSION, codex $CODEX"
+          git push origin "v$VERSION"
+
+          # printf rather than a heredoc, whose body would carry this block's
+          # YAML indentation into the release notes.
+          printf '%s\n' \
+            "The ChatGPT desktop app \`$VERSION\`, repackaged from OpenAI's apt repository," \
+            "with the Codex CLI \`$CODEX\`, the build this release ships." \
+            "" \
+            "Codex CLI release notes: https://github.com/openai/codex/releases/tag/rust-v$CODEX" \
+            "" \
+            "Pin this version:" \
+            "" \
+            '```nix' \
+            "inputs.codex-desktop.url = \"github:$REPOSITORY/v$VERSION\";" \
+            '```' \
+            >notes.md
+
+          gh release create "v$VERSION" \
+            --title "codex-desktop $VERSION, codex $CODEX" \
+            --notes-file notes.md

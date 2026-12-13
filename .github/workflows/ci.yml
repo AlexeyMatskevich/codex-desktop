@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            system: x86_64-linux
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/build
+        with:
+          system: ${{ matrix.system }}
+          cachix-name: ${{ vars.CACHIX_NAME }}
+          # Pushed from main only.
+          cachix-auth-token: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Both sources files are machine-written, so the thing worth checking is
+  # that nobody has hand-edited them into disagreeing with the signed sources
+  # they claim to come from.
+  sources-are-signed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Whether this change touches the pins. One that does has to match
+      # upstream's signed sources exactly; one that does not may lag them.
+      - name: Find whether the change touches the sources files
+        id: touched
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case "$EVENT" in
+            pull_request)
+              git fetch --no-tags --depth=1 origin "$BASE_REF"
+              base=FETCH_HEAD
+              ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]]; then
+                # A new branch: everything in it is new.
+                echo "touched=true" >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+              git fetch --no-tags --depth=1 origin "$BEFORE"
+              base=$BEFORE
+              ;;
+          esac
+          if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- sources.json codex/sources.json; then
+            echo "touched=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "touched=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Regenerate the sources files and compare
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOUCHED: ${{ steps.touched.outputs.touched }}
+        run: |
+          cp sources.json sources.json.committed
+          nix develop --command ./scripts/update.sh --force
+
+          # Only the newest version is in the signed index, so an older pin
+          # cannot be checked again. That is fine for a pin this change does
+          # not touch, which was checked when it landed and upstream has
+          # since moved past. A pin this change writes has to be the signed
+          # one: at the same version and with the same hashes.
+          committed_version="$(jq -r .version sources.json.committed)"
+          upstream_version="$(jq -r .version sources.json)"
+
+          if [ "$committed_version" != "$upstream_version" ]; then
+            if [ "$TOUCHED" = true ]; then
+              echo "::error::this change pins $committed_version, but OpenAI's signed index has $upstream_version; regenerate with scripts/update.sh and scripts/update-codex.sh"
+              exit 1
+            fi
+            echo "Pinned at $committed_version, upstream is now $upstream_version." \
+              >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          diff -u sources.json.committed sources.json || {
+            echo "sources.json does not match OpenAI's signed apt index" >&2
+            exit 1
+          }
+
+          # Same for the CLI: at the same desktop release, regenerating from
+          # the app's own binary and the signed GitHub release must give the
+          # same file.
+          nix develop --command ./scripts/update-codex.sh --force
+          git diff --exit-code -- codex/sources.json || {
+            echo "codex/sources.json does not match the app's CLI and the signed release" >&2
+            exit 1
+          }

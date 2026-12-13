@@ -1,0 +1,19 @@
+{
+  "version": "0.177.4",
+  "desktopVersion": "26.1209.41427",
+  "tag": "rust-v0.177.4",
+  "sources": {
+    "x86_64-linux": {
+      "target": "x86_64-unknown-linux-musl",
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-x86_64-unknown-linux-musl.tar.zst",
+      "hash": "sha256-2ufKR/nNKDXE5tfI+E2Pnc82M7Ti9V93KXxA13CM1ls=",
+      "size": 142167278
+    },
+    "aarch64-linux": {
+      "target": "aarch64-unknown-linux-musl",
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-unknown-linux-musl.tar.zst",
+      "hash": "sha256-6TohP5Hl3mb+dx9UMyOumaF/OU4m8AhunVMyvKTJUQ8=",
+      "size": 141775819
+    }
+  }
+}

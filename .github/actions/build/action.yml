@@ -1,0 +1,132 @@
+name: Build and smoke-test
+description: >-
+  Build codex-desktop and codex for one system, then run the results. Shared
+  by the CI workflow and by the verification stages of the Upstream and
+  Weekly update workflows, so that what lands on main is checked exactly the
+  way a pull request is.
+
+inputs:
+  system:
+    description: Nix system double, used only in log output.
+    required: true
+  cachix-name:
+    description: >-
+      The Cachix cache to pull from and push to: the repository variable
+      CACHIX_NAME. Optional: without one nothing is pulled from or pushed to
+      Cachix, and everything comes from cache.nixos.org or is built.
+    required: false
+    default: ""
+  cachix-auth-token:
+    description: >-
+      Write token for that Cachix cache. Optional: without one the build
+      still runs, it just is not pushed anywhere. CI passes it only on main.
+    required: false
+    default: ""
+  github-token:
+    description: Token for Nix's GitHub API access, to avoid rate limits.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The app's closure is around 2 GB unpacked, and `nix flake check` builds
+    # it twice over (the package and the checks that read it). The runner
+    # image leaves little free on / once its own toolchains are counted.
+    - name: Reclaim runner disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+          /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+        df -h /
+
+    # Ubuntu 23.10 and later use AppArmor to stop unprivileged processes
+    # creating user namespaces. The FHS environment is a bubblewrap
+    # namespace, and the app's Chromium sandbox and the Codex sandbox are
+    # namespaces too. NixOS does not apply that restriction, so lifting it
+    # here makes the runner behave like the systems this package targets.
+    - name: Allow unprivileged user namespaces
+      shell: bash
+      run: |
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+
+    - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      with:
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+          access-tokens = github.com=${{ inputs.github-token }}
+
+    # Pulls only: what is pushed is named below.
+    - if: inputs.cachix-name != ''
+      uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      with:
+        name: ${{ inputs.cachix-name }}
+        authToken: ${{ inputs.cachix-auth-token }}
+        skipPush: true
+
+    - name: nix flake check
+      shell: bash
+      run: nix flake check --print-build-logs
+
+    - name: Build
+      shell: bash
+      run: |
+        nix build .#codex-desktop --print-build-logs --out-link result
+        nix build .#codex-desktop-unwrapped --print-build-logs --out-link result-unwrapped
+        nix build .#codex --print-build-logs --out-link result-codex
+
+    # The runtime prints its version and exits before it opens a window, so
+    # this exercises the patched interpreter and RUNPATHs, and, through the
+    # FHS environment, bubblewrap. Anything autoPatchelfHook got wrong shows
+    # up here as a loader error.
+    - name: Run the packaged app
+      shell: bash
+      run: |
+        version="$(./result/bin/chatgpt --version | tail -n 1)"
+        expected="$(jq -r .version sources.json)"
+        echo "chatgpt reported '$version' on ${{ inputs.system }}"
+        case "$version" in
+          *"$expected"*) ;;
+          *) echo "expected $expected" >&2; exit 1 ;;
+        esac
+
+    # Chrome starts the extension's native messaging host itself, outside
+    # the FHS environment, so it has to run from the store on its own. With
+    # no browser on the other end it reads EOF and exits; a loader error
+    # would be exit status 127 instead.
+    - name: Run the Chrome native messaging host
+      shell: bash
+      run: |
+        host=$(find ./result-unwrapped/lib/chatgpt/resources/plugins/openai-bundled/plugins/chrome/extension-host \
+          -name extension-host -type f | head -n 1)
+        status=0
+        "$host" </dev/null >/dev/null 2>&1 || status=$?
+        echo "extension-host exited with $status on ${{ inputs.system }}"
+        [ "$status" -ne 126 ] && [ "$status" -ne 127 ]
+
+    - name: Run the packaged CLI
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/codex-home"
+        version="$(HOME="$RUNNER_TEMP" CODEX_HOME="$RUNNER_TEMP/codex-home" ./result-codex/bin/codex --version)"
+        expected="$(jq -r .version codex/sources.json)"
+        echo "codex reported '$version' on ${{ inputs.system }}"
+        [ "$version" = "codex-cli $expected" ] || {
+          echo "expected codex-cli $expected" >&2
+          exit 1
+        }
+
+    # The package outputs and their closures, and nothing else: not the
+    # checks' builds. The FHS wrapper is left out: buildFHSEnv marks it
+    # local-build-only, and it is a few symlinks.
+    - name: Push the packages to Cachix
+      if: inputs.cachix-name != '' && inputs.cachix-auth-token != ''
+      shell: bash
+      run: |
+        nix build --print-out-paths .#codex-desktop-unwrapped .#codex |
+          cachix push ${{ inputs.cachix-name }}
+
+    - name: Report closure size
+      shell: bash
+      run: |
+        nix path-info --closure-size --human-readable ./result-unwrapped ./result ./result-codex
