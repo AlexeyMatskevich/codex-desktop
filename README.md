@@ -207,9 +207,10 @@ executable), and on top of that:
 - nixpkgs' Vulkan loader in place of the bundled one, which only looks for
   drivers under `/usr` and `/etc`.
 - Tectonic at `resources/tectonic/tectonic`, where the app looks for it for
-  LaTeX preview and the LaTeX plugin. OpenAI ships it only for macOS and
-  Windows. `codex-desktop-unwrapped.override { withTectonic = false; }` leaves
-  it out.
+  LaTeX preview and the LaTeX plugin. OpenAI's arm64 package ships one there,
+  its amd64 package does not, so on x86_64 nixpkgs' goes in its place.
+  `codex-desktop-unwrapped.override { withTectonic = false; }` leaves that
+  out.
 - A writable copy of the bundled plugins, made once per build in
   `~/.cache/codex-desktop-nix` and handed to the app through its own
   `CODEX_ELECTRON_BUNDLED_PLUGINS_RESOURCES_PATH`. The app installs plugins by

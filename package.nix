@@ -63,8 +63,9 @@
   sources ? lib.importJSON ./sources.json,
   # The LaTeX preview and the bundled LaTeX plugin compile with Tectonic. The
   # app looks for it at resources/tectonic/tectonic and exports that path to
-  # the plugin and to the sandbox it compiles in, but OpenAI ships it only for
-  # Windows and macOS. Without it, both fall back to a TeX Live on PATH.
+  # the plugin and to the sandbox it compiles in. The arm64 .deb ships a
+  # static one there; the amd64 .deb does not, so nixpkgs' goes in its place.
+  # Without one, both fall back to a TeX Live on PATH.
   withTectonic ? true,
   # Start on native Wayland rather than XWayland, in a Wayland session.
   # OpenAI calls native Wayland experimental: floating windows, window
@@ -244,7 +245,9 @@ stdenv.mkDerivation (finalAttrs: {
     done
 
     ${lib.optionalString withTectonic ''
-      ln -s ${lib.getExe tectonic-unwrapped} "$out/${appDir}/resources/tectonic/tectonic"
+      if [ ! -e "$out/${appDir}/resources/tectonic/tectonic" ]; then
+        ln -s ${lib.getExe tectonic-unwrapped} "$out/${appDir}/resources/tectonic/tectonic"
+      fi
     ''}
     # `Exec=chatgpt` resolves against a Debian $PATH. Point the entry at the
     # wrapper instead, so a launcher finds the app without the profile on PATH.
