@@ -20,7 +20,8 @@
 # codex, and every file it copies against symlinks that leave the package.
 # So nothing in lib/codex is stripped, rewritten or symlinked elsewhere, and
 # the wrapper lives outside it. Every binary there is static except the voice
-# helper, which is patched against nixpkgs' glibc and nothing else.
+# helper, and on aarch64 ripgrep, which are patched in place against
+# nixpkgs' glibc; neither is among what codex checks by digest.
 {
   lib,
   stdenv,
@@ -55,6 +56,9 @@ stdenv.mkDerivation (finalAttrs: {
     writableTmpDirAsHomeHook
     zstd
   ];
+
+  # For ripgrep on aarch64, which is linked against glibc and libgcc_s.
+  buildInputs = [ (lib.getLib stdenv.cc.cc) ];
 
   strictDeps = true;
 
@@ -115,7 +119,14 @@ stdenv.mkDerivation (finalAttrs: {
       autoPatchelf "$out/lib/codex/codex-resources/voice"
     fi
 
-    # Everything else has to be static, since nothing else is patched. A
+    # ripgrep, which codex puts first on the agent's PATH, is static on
+    # x86_64 and linked against glibc on aarch64. Codex only requires it to
+    # be a regular executable file in the package, so it is patched in place.
+    autoPatchelf "$out/lib/codex/codex-path"
+
+    # Everything else has to be static, since nothing else is patched: bin/
+    # (the daemon compares bin/codex with the running executable byte for
+    # byte) and bwrap (checked against a digest compiled into codex). A
     # release that adds a dynamic binary elsewhere fails here, not on a
     # user's machine.
     dynamic=""
@@ -123,9 +134,11 @@ stdenv.mkDerivation (finalAttrs: {
       if isELF "$f" && interp=$(patchelf --print-interpreter "$f" 2>/dev/null); then
         dynamic+="  $f ($interp)"$'\n'
       fi
-    done < <(find "$out/lib/codex" -path "$out/lib/codex/codex-resources/voice" -prune -o -type f -print0)
+    done < <(find "$out/lib/codex" \
+      \( -path "$out/lib/codex/codex-resources/voice" -o -path "$out/lib/codex/codex-path" \) -prune \
+      -o -type f -print0)
     if [ -n "$dynamic" ]; then
-      echo "dynamically linked outside codex-resources/voice, and not patched:" >&2
+      echo "dynamically linked outside codex-resources/voice and codex-path, and not patched:" >&2
       printf '%s' "$dynamic" >&2
       exit 1
     fi

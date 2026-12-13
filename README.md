@@ -193,8 +193,8 @@ executable), and on top of that:
 - `autoPatchelfHook` over every ELF in the tree: the runtime, the crashpad
   handler, both Node builds, the native Node modules (terminal, file watcher,
   SQLite, HID, serial, TPM device key, image processing) and the Chrome
-  extension's native messaging host. ripgrep and `node_repl` are static and
-  left byte-identical.
+  extension's native messaging host. Static ones, such as ripgrep and
+  `node_repl` on x86_64, are left byte-identical.
 - The app's Codex CLI and code-mode host, compared byte for byte with the
   `codex` package at build time and then replaced by links into it. The app
   and the CLI cannot drift apart, the CLI is stored once, and the app's agent
@@ -253,7 +253,8 @@ ripgrep and bubblewrap, and the voice runtime. Codex finds those from its own
 resolved path, verifies the bundled bubblewrap against a digest compiled into
 it, and refuses to stage a package with symlinks leaving it, so nothing in
 there is stripped, rewritten or linked elsewhere. All of it is static except
-the voice helper, which is patched against glibc only.
+the voice helper and, on aarch64, ripgrep, which are patched in place against
+glibc; Codex checks neither by digest.
 
 `bin/codex` is a small wrapper outside that directory, which only appends
 nixpkgs' bubblewrap to `PATH` (Codex prefers a system `bwrap` and warns at every
