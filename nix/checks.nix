@@ -228,33 +228,61 @@ in
   # that nixpkgs has since renamed or removed, or an assertion it trips,
   # without standing up a whole system. unsafeDiscardStringContext keeps it
   # that way; with the context, `nix flake check` would build the system.
-  nixos-module = pkgs.runCommand "codex-desktop-nixos-module" { } ''
-    echo ${
-      builtins.unsafeDiscardStringContext
-        (nixpkgs.lib.nixosSystem {
-          modules = [
-            self.nixosModules.default
-            {
-              nixpkgs.hostPlatform = system;
-              boot.loader.grub.devices = [ "/dev/null" ];
-              fileSystems."/" = {
-                device = "/dev/null";
-                fsType = "ext4";
-              };
-              system.stateVersion = "26.05";
-              users.users.tester.isNormalUser = true;
-              services.desktopManager.gnome.enable = true;
-              programs.codex-desktop = {
-                enable = true;
-                nativeWayland = true;
-                remoteControl.users = [ "tester" ];
-                codex.settings.model = "gpt-5.5-codex";
-              };
-            }
-          ];
-        }).config.system.build.toplevel.drvPath
-    } >$out
-  '';
+  nixos-module =
+    let
+      nixos = nixpkgs.lib.nixosSystem {
+        modules = [
+          self.nixosModules.default
+          {
+            nixpkgs.hostPlatform = system;
+            boot.loader.grub.devices = [ "/dev/null" ];
+            fileSystems."/" = {
+              device = "/dev/null";
+              fsType = "ext4";
+            };
+            system.stateVersion = "26.05";
+            users.users.tester.isNormalUser = true;
+            services.desktopManager.gnome.enable = true;
+            programs.codex-desktop = {
+              enable = true;
+              nativeWayland = true;
+              remoteControl.users = [ "tester" ];
+              codex.settings.model = "gpt-5.5-codex";
+            };
+          }
+        ];
+      };
+      inherit (nixos) config;
+    in
+    # nativeWayland is a session variable, not a build of the app of its own:
+    # the system has to get the very package the binary cache holds.
+    assert config.environment.sessionVariables.CODEX_DESKTOP_NATIVE_WAYLAND == "1";
+    assert builtins.elem codex-desktop config.environment.systemPackages;
+    assert builtins.elem "tss" config.users.users.tester.extraGroups;
+    pkgs.runCommand "codex-desktop-nixos-module" { } ''
+      echo ${builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath} >$out
+    '';
+
+  # The launcher's Wayland flags, by running it with the app swapped for
+  # printf: none unless CODEX_DESKTOP_NATIVE_WAYLAND is set in a Wayland
+  # session, and a user's own arguments after them.
+  wayland-flags =
+    pkgs.runCommand "codex-desktop-wayland-flags" { } ''
+      export HOME=$PWD/home
+      wrapper=${codex-desktop-unwrapped}/bin/chatgpt
+      app="${appDir}/ChatGPT"
+      grep -qF "exec \"$app\"" "$wrapper"
+      sed "s|exec \"$app\"|exec printf '%s\\\\n'|" "$wrapper" >launcher
+      chmod +x launcher
+
+      args() { env -u CODEX_DESKTOP_NATIVE_WAYLAND -u WAYLAND_DISPLAY "$@" ./launcher --user-arg | tr '\n' ' '; }
+      native="--ozone-platform=wayland --enable-wayland-ime=true --enable-features=GlobalShortcutsPortal --user-arg "
+
+      [ "$(args WAYLAND_DISPLAY=wayland-0)" = "--user-arg " ]
+      [ "$(args CODEX_DESKTOP_NATIVE_WAYLAND=1)" = "--user-arg " ]
+      [ "$(args CODEX_DESKTOP_NATIVE_WAYLAND=1 WAYLAND_DISPLAY=wayland-0)" = "$native" ]
+      echo ok >$out
+    '';
 
   shellcheck =
     pkgs.runCommand "codex-desktop-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; }

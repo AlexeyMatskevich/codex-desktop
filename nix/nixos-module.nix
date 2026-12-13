@@ -50,32 +50,24 @@ in
       description = ''
         Whether to start the app on native Wayland in a Wayland session,
         with input method support and global shortcuts through
-        xdg-desktop-portal. Off by default, as upstream: OpenAI calls native
-        Wayland experimental, and the app uses XWayland otherwise. The
-        package is rebuilt (repacked) locally when this is on.
+        xdg-desktop-portal (where the desktop's portal implements them). Off
+        by default, as upstream: OpenAI calls native Wayland experimental,
+        and the app uses XWayland otherwise.
+
+        This sets CODEX_DESKTOP_NATIVE_WAYLAND for the session, which the
+        app's launcher reads, so the package stays the one in the binary
+        cache. It takes effect at the next login. Without the module, set
+        the variable yourself, or try it once with
+        `chatgpt --ozone-platform=wayland`.
       '';
     };
 
     package = lib.mkOption {
       type = lib.types.package;
-      default =
-        let
-          packages = self.packages.${system};
-          unwrapped =
-            if cfg.nativeWayland then
-              packages.codex-desktop-unwrapped.override { nativeWayland = true; }
-            else
-              packages.codex-desktop-unwrapped;
-        in
-        if !cfg.fhs then
-          unwrapped
-        else if cfg.nativeWayland then
-          packages.codex-desktop.override { codex-desktop-unwrapped = unwrapped; }
-        else
-          packages.codex-desktop;
+      default = self.packages.${system}.${if cfg.fhs then "codex-desktop" else "codex-desktop-unwrapped"};
       defaultText = lib.literalMD ''
         `codex-desktop` from this flake, or `codex-desktop-unwrapped` when
-        `fhs` is off, built with `nativeWayland`
+        `fhs` is off
       '';
       description = "The codex-desktop package to install.";
     };
@@ -184,6 +176,10 @@ in
 
       (lib.mkIf cfg.codex.enable {
         environment.systemPackages = [ cfg.codex.package ];
+      })
+
+      (lib.mkIf cfg.nativeWayland {
+        environment.sessionVariables.CODEX_DESKTOP_NATIVE_WAYLAND = "1";
       })
 
       (lib.mkIf (cfg.remoteControl.users != [ ]) {

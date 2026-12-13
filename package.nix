@@ -67,12 +67,6 @@
   # static one there; the amd64 .deb does not, so nixpkgs' goes in its place.
   # Without one, both fall back to a TeX Live on PATH.
   withTectonic ? true,
-  # Start on native Wayland rather than XWayland, in a Wayland session.
-  # OpenAI calls native Wayland experimental: floating windows, window
-  # positioning, focus and keyboard shortcuts may not fully work yet. So it
-  # is off by default, and NIXOS_OZONE_WL, which most users set for every
-  # Electron app, does not turn it on.
-  nativeWayland ? false,
 }:
 
 let
@@ -300,12 +294,19 @@ stdenv.mkDerivation (finalAttrs: {
     # Chromium runtime (Depends xdg-utils), and `ps` for its process tree.
     # They go at the end of PATH, so a user's own copies still win.
     #
-    # With nativeWayland, and only in a Wayland session: native Wayland with
-    # input method support, and GlobalShortcutsPortal, so the dictation and
-    # voice hotkeys register through xdg-desktop-portal, the only way a
-    # native Wayland client gets global shortcuts. The app merges its own
-    # features into --enable-features rather than replacing it, and a user's
-    # arguments come last, so `chatgpt --ozone-platform=x11` still wins.
+    # Native Wayland is opt-in at run time, so that turning it on does not
+    # mean a build of the app of one's own: with CODEX_DESKTOP_NATIVE_WAYLAND
+    # set, and only in a Wayland session, the app starts on native Wayland
+    # with input method support, and with GlobalShortcutsPortal, so the
+    # dictation and voice hotkeys register through xdg-desktop-portal where
+    # the portal implements GlobalShortcuts, the only way a native Wayland
+    # client gets global shortcuts. Otherwise it uses XWayland, as upstream:
+    # OpenAI calls native Wayland experimental (floating windows, window
+    # positioning, focus and keyboard shortcuts may not fully work), so
+    # NIXOS_OZONE_WL, which most users set for every Electron app, does not
+    # turn it on. The app merges its own features into --enable-features
+    # rather than replacing it, and a user's arguments come last, so
+    # `chatgpt --ozone-platform=x11` still wins.
     makeShellWrapper "$out/${appDir}/ChatGPT" "$out/bin/chatgpt" \
       "''${gappsWrapperArgs[@]}" \
       --suffix PATH : ${
@@ -316,9 +317,7 @@ stdenv.mkDerivation (finalAttrs: {
         ]
       } \
       --run 'if plugins_root=$('"$out"'/libexec/codex-desktop/prepare-plugins); then export CODEX_ELECTRON_BUNDLED_PLUGINS_RESOURCES_PATH="$plugins_root"; fi' \
-      ${lib.optionalString nativeWayland ''
-        --add-flags "\''${WAYLAND_DISPLAY:+--ozone-platform=wayland --enable-wayland-ime=true --enable-features=GlobalShortcutsPortal}"
-      ''}
+      --add-flags "\''${CODEX_DESKTOP_NATIVE_WAYLAND:+\''${WAYLAND_DISPLAY:+--ozone-platform=wayland --enable-wayland-ime=true --enable-features=GlobalShortcutsPortal}}"
   '';
 
   # wrapGAppsHook3 would otherwise wrap the Chromium binary directly, and the

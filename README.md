@@ -231,11 +231,15 @@ executable), and on top of that:
 - Wayland: as upstream, the app uses XWayland in a Wayland session, and
   `NIXOS_OZONE_WL` does not change that: OpenAI calls native Wayland
   experimental (floating windows, window positioning, focus and keyboard
-  shortcuts may not fully work). The module's `nativeWayland` option, or
-  `codex-desktop-unwrapped.override { nativeWayland = true; }`, starts it with
-  `--ozone-platform=wayland --enable-wayland-ime=true` and the
-  `GlobalShortcutsPortal` feature, so the dictation and voice hotkeys register
-  through the portal. `chatgpt --ozone-platform=wayland` tries it once.
+  shortcuts may not fully work). With `CODEX_DESKTOP_NATIVE_WAYLAND=1` in the
+  environment, which the module's `nativeWayland` option sets for the
+  session, the launcher starts it with `--ozone-platform=wayland
+  --enable-wayland-ime=true` and the `GlobalShortcutsPortal` feature, so the
+  dictation and voice hotkeys register through the portal where the desktop's
+  portal implements GlobalShortcuts (KDE Plasma's does; COSMIC's does not
+  yet). It is a run-time switch, so the package stays the cached one.
+  `chatgpt --ozone-platform=wayland` tries it once, and
+  `chatgpt --ozone-platform=x11` overrides it.
 - Dropped: Chromium's Qt 5 and Qt 6 theme shims (they link Qt; GTK is used
   instead) and the Debian launcher script. Shebangs are left as shipped.
 
@@ -269,7 +273,7 @@ The module's options, under `programs.codex-desktop`:
 | --- | --- | --- |
 | `enable` | `false` | Install the app |
 | `fhs` | `true` | Run it in the FHS environment; `false` installs `codex-desktop-unwrapped` |
-| `nativeWayland` | `false` | Start on native Wayland in a Wayland session (experimental upstream) |
+| `nativeWayland` | `false` | Start on native Wayland in a Wayland session (experimental upstream), from the next login; sets `CODEX_DESKTOP_NATIVE_WAYLAND` |
 | `package` | this flake's | The app package |
 | `codex.enable` | `true` | Install the CLI at the app's build |
 | `codex.package` | this flake's | The CLI package |
