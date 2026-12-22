@@ -1,19 +1,19 @@
 {
-  "version": "0.179.0",
-  "desktopVersion": "26.1215.61830",
-  "tag": "rust-v0.179.0",
+  "version": "0.180.0-alpha.5",
+  "desktopVersion": "26.1218.42203",
+  "tag": "rust-v0.180.0-alpha.5",
   "sources": {
     "x86_64-linux": {
       "target": "x86_64-unknown-linux-musl",
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-x86_64-unknown-linux-musl.tar.zst",
-      "hash": "sha256-2vAqw0F3XH8IBI03Dqf2XXyfrqxPa4iCelz1vVen4ck=",
-      "size": 146944580
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0-alpha.5/codex-package-x86_64-unknown-linux-musl.tar.zst",
+      "hash": "sha256-ti1sHWwBjcvBKY+Rbh3EAblTeLnBZbDOIOjh7Vazi/Y=",
+      "size": 148224657
     },
     "aarch64-linux": {
       "target": "aarch64-unknown-linux-musl",
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-aarch64-unknown-linux-musl.tar.zst",
-      "hash": "sha256-zWz5JNAPMrSOwD11YCDit/yG1syioUdLdob2Jh0HV2M=",
-      "size": 146626137
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0-alpha.5/codex-package-aarch64-unknown-linux-musl.tar.zst",
+      "hash": "sha256-oigz2ATsZYAj4uyx+NXUE/4t4S+CW23uoglqHU3u9vU=",
+      "size": 147270212
     }
   }
 }
