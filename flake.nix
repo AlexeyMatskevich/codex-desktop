@@ -2,7 +2,7 @@
   description = "ChatGPT desktop app (Codex desktop) and the Codex CLI it ships, for NixOS, pinned to OpenAI's signed releases";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
   outputs =
