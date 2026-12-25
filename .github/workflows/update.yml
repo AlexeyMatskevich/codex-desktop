@@ -1,6 +1,6 @@
 name: Weekly update
 
-# Sunday 21:23 UTC. It moves every flake input (nixpkgs, on nixos-26.05).
+# Sunday 21:23 UTC. It moves every flake input (nixpkgs, on nixos-26.11).
 # New upstream versions of the app and the CLI are polled hourly by
 # upstream.yml, which is what tags and releases; this releases nothing,
 # because the app inside is the same version.

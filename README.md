@@ -66,7 +66,7 @@ commands.
 ```nix
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     codex-desktop.url = "github:AlexeyMatskevich/codex-desktop";
   };
 
@@ -174,7 +174,7 @@ request raised with the default token does not trigger workflows, so an
 auto-merged one would land without ever having been built.
 
 Once a week, Sunday 21:23 UTC, the Weekly update (`update.yml`) moves
-`flake.lock` (nixpkgs, on nixos-26.05), built and run the same way. That is
+`flake.lock` (nixpkgs, on nixos-26.11), built and run the same way. That is
 not a release, so it gets no tag.
 
 `nix flake update` is still the only thing that moves your version. To pin a

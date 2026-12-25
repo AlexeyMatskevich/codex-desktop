@@ -240,7 +240,7 @@ in
               device = "/dev/null";
               fsType = "ext4";
             };
-            system.stateVersion = "26.05";
+            system.stateVersion = "26.11";
             users.users.tester.isNormalUser = true;
             services.desktopManager.gnome.enable = true;
             programs.codex-desktop = {
