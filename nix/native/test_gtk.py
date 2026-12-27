@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from launcher import native_env
+import native_channel
 
 # Use the same browser-only launch environment as stock Linux Desktop.
 CONFIG = """
@@ -71,7 +72,7 @@ def probe(runtime, helper):
                                        clientInfo=dict(name="native-test", version="1")), 1)
             request("notifications/initialized", {})
             result = request("tools/call", dict(name="js", arguments=dict(code=PROBE, title="GTK fixture")), 2)
-            assert not result.get("isError"), str(result)[-1100:]
+            assert not result.get("isError"), [str(x.get("text", ""))[:1200] for x in result["content"][:1]]
             assert any("wayland-ok" == part.get("text") for part in result["content"]), str(result)[-600:]
         finally:
             worker.stdin.close()
@@ -98,7 +99,7 @@ def fixture():
     Gtk.main()
 
 
-def session(runtime):
+def session(runtime, channel):
     os.environ["AT_SPI_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
     # Only the consent UI is substituted, inside the isolated display and bus.
     wrapper = Path(os.environ["TMPDIR"]) / "test-provider"
@@ -109,18 +110,28 @@ def session(runtime):
     with subprocess.Popen(["at-spi2-registryd"]) as registry:
         try:
             subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.atspi.Registry"], check=True)
+            helper = wrapper
+            if channel:
+                client = Path(os.environ["TMPDIR"]) / "test-client"
+                client.write_text(f"#!{sys.executable}\nimport sys, os\nsys.path.insert(0, {str(Path(__file__).parent)!r})\n"
+                                  f"import native_channel\nnative_channel.client({os.environ['TMPDIR']!r}, "
+                                  "os.environ['CODEX_NATIVE_CHANNEL'])\n")
+                client.chmod(0o700)
+                os.environ["CODEX_NATIVE_CHANNEL"] = native_channel.start(
+                    os.environ["TMPDIR"], wrapper, shutil.which("true"), os.environ.copy())
+                helper = client
             with subprocess.Popen([sys.executable, "-B", __file__, "fixture"], stdout=subprocess.PIPE) as app:
                 try:
                     assert app.stdout.readline().strip() == b"ready"
-                    probe(runtime, wrapper)
-                    Path("passed").touch()
+                    probe(runtime, helper)
                 finally:
                     app.terminate()
+            Path("passed").touch()
         finally:
             registry.terminate()
 
 
-def isolated(runtime):
+def isolated(runtime, mode):
     with tempfile.TemporaryDirectory() as tmp:
         env = {k: os.environ[k] for k in ("PATH", "PYTHONPATH", "GI_TYPELIB_PATH", "XDG_DATA_DIRS",
                                          "NIX_PYTHONPATH", "FONTCONFIG_FILE", "SSL_CERT_FILE") if k in os.environ}
@@ -128,7 +139,7 @@ def isolated(runtime):
                    LANG="C.UTF-8", GSETTINGS_BACKEND="memory")
         subprocess.run(["dbus-run-session", "--config-file=" + os.environ["DBUS_CONFIG"], "--",
                         "weston", "--no-config", "--backend=headless", "--renderer=pixman",
-                        "--shell=kiosk", "--", sys.executable, "-B", __file__, "session", runtime],
+                        "--shell=kiosk", "--", sys.executable, "-B", __file__, mode, runtime],
                        env=env, cwd=tmp, check=True, timeout=30)
         assert (Path(tmp) / "passed").exists(), "Wayland test did not finish"
 
@@ -136,7 +147,8 @@ def isolated(runtime):
 if __name__ == "__main__":
     if sys.argv[1] == "fixture":
         fixture()
-    elif sys.argv[1] == "session":
-        session(Path(sys.argv[2]))
+    elif sys.argv[1] in ("session", "channel"):
+        session(Path(sys.argv[2]), sys.argv[1] == "channel")
     else:
-        isolated(Path(sys.argv[1]).resolve())
+        for mode in ("channel", "session"):
+            isolated(Path(sys.argv[1]).resolve(), mode)

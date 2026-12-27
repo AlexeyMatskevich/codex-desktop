@@ -38,6 +38,7 @@ pkgs.runCommand "codex-desktop-computer-use-test"
     cd ${./.}
     ${native.python}/bin/python3 -B test_launcher.py
     ${native.python}/bin/python3 -B test_sky_wayland.py
+    ${native.python}/bin/python3 -B test_app_trust.py
     ${native.python}/bin/python3 -B test_x11.py ${native.runtime}
     ${native.python}/bin/python3 -B test_gtk.py ${native.runtime}
     touch "$out"

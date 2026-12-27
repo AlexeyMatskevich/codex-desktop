@@ -133,7 +133,7 @@ In a new local Codex chat, ask it to list windows with `cua.listWindows()`,
 open a disposable test window with `cua.getApp({windowId})` and read its
 buttons. Cancel or let the dialog time out to deny access.
 
-- **Wayland** uses AT-SPI even if XWayland is also available. The first
+- **Wayland** uses AT-SPI even if XWayland is also available. By default the first
   request asks to list application names and window titles.
   Reading a window's contents or operating it requires permission for that
   window in this worker. A title change requires a new selection and approval.
@@ -152,7 +152,7 @@ buttons. Cancel or let the dialog time out to deny access.
 The launcher uses Desktop's `CODEX_NODE_REPL_PATH` setting and the bundled
 `@oai/sky/service` in the existing Computer Use worker. It requires Desktop's
 local unified browser tool to be available. It leaves the app archive, CLI
-and installed plugins intact and adds no server or network port. A
+and installed plugins intact and opens no network port. A
 private file in `/run/user/$UID` conveys display locations while the launcher
 holds a lock. Only workers descended from this launch can opt in, including
 those started from its integrated terminal. A CLI started outside Desktop
@@ -161,6 +161,58 @@ the upstream worker configuration and may need updates for new builds.
 
 This feature is independent of `nativeWayland`, which selects how Desktop
 itself draws its windows.
+
+### Optional trust for specific Wayland apps
+
+On NixOS, the graphical user can opt into persistent native access to
+Google Chrome and Obsidian. This applies to **every accessible window and
+profile** of the selected application, including future windows. It allows
+reading visible text, clicking controls and typing without a driver prompt.
+Use it only when all the contents and actions in that application are
+appropriate for the agent. The setting applies to the local desktop worker
+and clients using the packaged AT-SPI helper. Separate browser extensions,
+client tool permissions and the whole-display X11 prompt are unaffected.
+
+Create `~/.config/codex-desktop/native-apps.toml` as a private regular
+file owned by the graphical user (mode `0600`). Keep both configuration
+directories owned by that user and free of group or other write permission.
+Include only the applications you want to trust.
+
+```toml
+[permissions.obsidian]
+mode = "allow"
+
+[permissions.chrome]
+mode = "allow"
+
+[permissions.default]
+mode = "ask"
+```
+
+Remove an entry or change its mode to `ask` to revoke automatic access.
+The helper reloads the policy on every request. Missing, malformed and
+unsafe configuration files grant nothing. Restart ChatGPT after enabling
+this feature and start a fresh client job. The desktop worker pairs with
+one driver using private pipes in the user runtime directory. The driver
+runs as a transient service of the systemd user manager with a fixed
+command and inherits the graphical login session. Only the five native
+accessibility operations are accepted.
+
+The helper checks process ownership, start time and the actual executable
+against the current NixOS user or system profile. Obsidian also requires
+the packaged Electron launcher and the exact application resource. A title
+or an application label cannot grant access. Restart an old application
+after switching package generations. If an application does not publish
+accessible controls, enable desktop accessibility before starting it.
+Chromium-based apps may require `--force-renderer-accessibility`.
+
+When trust is configured, an unqualified window list initially contains
+only verified windows and a **Desktop permissions** entry. Select that entry
+with `cua.getApp({windowId})` to request the usual inventory permission,
+then refresh `cua.listWindows()`. Other windows retain their individual
+prompts. Clients can pass `requested_app` and optionally `requested_title`
+to `list_windows` to request a particular target. A verified window can
+change its title without a new grant, but any previous element IDs expire.
 
 ## Provenance
 

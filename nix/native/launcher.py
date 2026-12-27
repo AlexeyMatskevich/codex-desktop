@@ -8,6 +8,10 @@ import secrets
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_trust
+import native_channel
+
 # Desktop starts the workers with a small, filtered environment. Pass display
 # locations only, never the app's full environment or session credentials.
 DISPLAY_KEYS = (
@@ -19,6 +23,8 @@ GUIDANCE = {
     "atspi": (
         "Use cua.listWindows() and cua.getApp({windowId}) for accessible Linux windows. "
         "Use getAXState() before each action, click(elementIndex) or typeText(text, elementIndex). "
+        "When only trusted apps are listed, select Desktop permissions with getApp() "
+        "only to request other windows, then refresh listWindows(). "
         "Only AT-SPI elements are supported. Screenshots, coordinates and raw keys are unavailable."
     ),
     "x11": (
@@ -133,6 +139,9 @@ def main():
             updated = native_env(env, runtime, lib / "native-apps", session["backend"])
             if updated is not env:
                 updated["CODEX_NATIVE_RUN"] = session["run"]
+                if session["backend"] == "atspi" and app_trust.rules():
+                    updated["CODEX_NATIVE_CHANNEL"] = native_channel.start(
+                        path.parent, lib / "atspi", zenity, session["display"])
             env = updated
         binary = runtime / "bin/node_repl"
         os.execve(binary, [binary, *args], env)
@@ -143,6 +152,9 @@ def main():
         os.environ.pop(key, None)
     os.environ.update(session["display"])
     if session["backend"] == "atspi":
+        if os.environ.get("CODEX_NATIVE_CHANNEL"):
+            native_channel.client(path.parent, os.environ["CODEX_NATIVE_CHANNEL"])
+            return
         os.execv(lib / "atspi", [lib / "atspi", "--zenity", zenity, *args])
 
     # XTEST can address the whole X server, so consent applies to this

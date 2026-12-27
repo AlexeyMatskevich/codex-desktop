@@ -2,6 +2,7 @@
 
 import argparse
 import itertools
+from pathlib import Path
 import json
 import re
 import secrets
@@ -9,6 +10,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_trust
 import gi
 
 gi.require_version("Atspi", "2.0")
@@ -79,30 +82,48 @@ class Desktop:
         self.allowed = set()
         self.denied = set()
         self.targets = {}
+        self.more = next(self.next_id)
+        self.verified = {}
+        self.titles = {}
 
-    def inventory(self):
+    def inventory(self, policy):
+        # Manual approvals are tied to the full title. A verified application
+        # can navigate without losing the window, but stale elements expire.
         previous = {key: wid for wid, key in self.windows.items()}
-        current, result = {}, []
+        current, verified, titles, result = {}, {}, {}, []
         self.root.clear_cache()
         for app in children(self.root, 256):
             try:
                 app.clear_cache()
-                name, pid = app.get_name() or "Unknown", app.get_process_id()
+                pid = app.get_process_id()
+                identity = app_trust.identity(pid, policy) if policy else None
+                if not identity and not self.can_list:
+                    continue
+                name = app.get_name() or "Unknown"
                 for window in children(app, 128):
                     window.clear_cache()
                     states = window.get_state_set()
                     if not visible(states):
                         continue
+                    if identity and window.get_process_id() != pid:
+                        continue
                     title = window.get_name() or ""
-                    key = (app, window, name, title, pid)
+                    key = (app, window, name, identity or title, pid)
                     wid = previous[key] if key in previous else next(self.next_id)
                     current[wid] = key
+                    titles[wid] = title
+                    if identity:
+                        verified[wid] = identity
+                    if self.titles.get(wid) != title:
+                        self.targets.pop(wid, None)
                     result.append(dict(id=wid, app=name, title=title, x=0, y=0,
                                        width=0, height=0, focused=states.contains(Atspi.StateType.ACTIVE),
                                        modal=states.contains(Atspi.StateType.MODAL)))
+                    if identity:
+                        result[-1]["trusted_app"] = identity[0]
             except GLib.Error:
                 continue  # An application can close during enumeration.
-        self.windows = current
+        self.windows, self.verified, self.titles = current, verified, titles
         self.allowed.intersection_update(current)
         self.denied.intersection_update(current)
         self.targets = {k: v for k, v in self.targets.items() if k in current}
@@ -110,12 +131,15 @@ class Desktop:
 
     def snapshot(self, wid, root):
         targets = {}
+        owner = self.windows[wid][-1] if wid in self.verified else None
         deadline = time.monotonic() + 8
 
         def visit(node, depth):
             if depth > 32 or len(targets) >= 1000 or time.monotonic() > deadline:
                 return None
             node.clear_cache()
+            if owner is not None and node.get_process_id() != owner:
+                return None
             state = node.get_state_set()
             if not visible(state) or sensitive(node):
                 return None
@@ -150,7 +174,7 @@ class Desktop:
 
     def act(self, command, data, wid, root):
         target = self.targets.pop(wid, {}).get(data.get("element_id"))
-        if wid not in self.allowed or not target:
+        if (wid not in self.allowed and wid not in self.verified) or not target:
             raise Unavailable("Refresh getAXState() and specify an element in this window")
         node, role, name = target
         parent = node
@@ -158,6 +182,8 @@ class Desktop:
             if parent is None:
                 break
             parent.clear_cache()
+            if wid in self.verified and parent.get_process_id() != self.windows[wid][-1]:
+                raise Unavailable("Hidden, stale or protected element")
             if not visible(parent.get_state_set()) or sensitive(parent):
                 raise Unavailable("Hidden, stale or protected element")
             if parent == root:
@@ -186,15 +212,46 @@ class Desktop:
                     return
         raise Unavailable("AT-SPI target does not support this action")
 
-    def request(self, command, data):
-        if command not in ("list_apps", "list_windows", "get_window_state", "click", "type_text"):
-            raise Unavailable(f"Unsupported Wayland AT-SPI command: {command}")
+    def permit_inventory(self):
         if self.can_list is None:
             self.can_list = False
             self.can_list = self.list_consent()
         if not self.can_list:
             raise Unavailable("User denied access to window names")
-        windows = self.inventory()
+
+    def inventory_control(self):
+        # The stock CUA inventory API has no target argument. This synthetic
+        # entry lets users request the existing prompt without leaking names.
+        return dict(id=self.more, app="Desktop permissions", title="Request other windows",
+                    x=0, y=0, width=0, height=0, focused=False, modal=False)
+
+    def request(self, command, data):
+        if command not in ("list_apps", "list_windows", "get_window_state", "click", "type_text"):
+            raise Unavailable(f"Unsupported Wayland AT-SPI command: {command}")
+        policy = app_trust.rules()
+        wid = data.get("window", {}).get("id")
+        if not policy or self.can_list is False:
+            self.permit_inventory()
+        if command == "get_window_state" and wid == self.more and policy:
+            self.permit_inventory()
+            return dict(window=self.inventory_control(), ax_tree_source="at_spi", screenshots=[],
+                        ax_tree=dict(id="atspi:0", role="label", states=["visible", "showing"],
+                                     name="Access granted. Refresh listWindows().", children=[]))
+        windows = self.inventory(policy)
+        if command == "list_windows" and data.get("requested_app"):
+            name = data["requested_app"].casefold()
+            title = (data.get("requested_title") or "").casefold()
+
+            def selected(w):
+                return (name in (w["app"].casefold(), w.get("trusted_app"))
+                        and title in w["title"].casefold())
+
+            if not self.can_list and not any(map(selected, windows)):
+                self.permit_inventory()
+                windows = self.inventory(app_trust.rules())
+            return list(filter(selected, windows))
+        if command in ("list_apps", "list_windows") and not self.can_list:
+            windows.append(self.inventory_control())
         if command == "list_windows":
             return windows
         if command == "list_apps":
@@ -203,17 +260,16 @@ class Desktop:
                 name = window["app"]
                 apps.setdefault(name, dict(id=name, name=name, windows=[]))["windows"].append(window)
             return list(apps.values())
-        wid = data.get("window", {}).get("id")
         if wid not in self.windows:
             raise Unavailable("Window missing or changed. Refresh listWindows()")
         _, root, app, title, pid = self.windows[wid]
         if command != "get_window_state":
             return self.act(command, data, wid, root)
-        if wid not in self.allowed:
+        if wid not in self.allowed and wid not in self.verified:
             if wid in self.denied or not self.consent(app, title, pid):
                 self.denied.add(wid)
                 raise Unavailable("User denied window access")
-            windows = self.inventory()
+            windows = self.inventory(app_trust.rules())
             if wid not in self.windows:
                 raise Unavailable("Window changed while awaiting user consent")
             self.allowed.add(wid)

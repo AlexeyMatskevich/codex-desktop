@@ -45,10 +45,17 @@ symlinkJoin {
         --add-flags "-I $out/libexec/launcher.py ''${entry#*:} $out ${runtime} ${lib.getExe app} ${lib.getExe zenity}"
     done
 
-    makeWrapper ${python}/bin/python3 "$out/libexec/atspi" \
+    cp ${./native_channel.py} "$out/libexec/native_channel.py"
+    cp ${./app_trust.py} "$out/libexec/app_trust.py"
+    cp ${./sky_wayland.py} "$out/libexec/sky_wayland.py"
+    substitute ${./provider.py} "$out/libexec/provider.py" \
+      --replace-fail '@dialog@' '${lib.getExe zenity}'
+    makeWrapper ${python3}/bin/python3 "$out/libexec/atspi" \
+      --add-flags "-I $out/libexec/provider.py"
+    makeWrapper ${python}/bin/python3 "$out/libexec/atspi-driver" \
       --unset PYTHONPATH --unset PYTHONHOME \
       --set GI_TYPELIB_PATH '${typelibs}' \
-      --add-flags "-sP ${./sky_wayland.py}"
+      --add-flags "-sP $out/libexec/sky_wayland.py"
   '';
 
   passthru = (app.passthru or { }) // {
