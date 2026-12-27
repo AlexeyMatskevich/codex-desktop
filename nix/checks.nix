@@ -11,10 +11,15 @@
 
 let
   inherit (self.packages.${system}) codex-desktop codex-desktop-unwrapped codex;
+  native = self.lib.withNativeComputerUse system codex-desktop;
   appDir = "${codex-desktop-unwrapped}/lib/chatgpt";
 in
 {
   inherit codex-desktop codex-desktop-unwrapped codex;
+
+  native-computer-use = import ./native/check.nix {
+    inherit pkgs native;
+  };
 
   # The version in sources.json has to be the version inside the archive,
   # otherwise the flake pins a label rather than a release. The app reports
@@ -246,6 +251,7 @@ in
             programs.codex-desktop = {
               enable = true;
               nativeWayland = true;
+              nativeComputerUse.enable = true;
               remoteControl.users = [ "tester" ];
               codex.settings.model = "gpt-5.5-codex";
             };
@@ -254,10 +260,10 @@ in
       };
       inherit (nixos) config;
     in
-    # nativeWayland is a session variable, not a build of the app of its own:
-    # the system has to get the very package the binary cache holds.
+    # Install exactly one desktop package so every launch uses the same worker.
     assert config.environment.sessionVariables.CODEX_DESKTOP_NATIVE_WAYLAND == "1";
-    assert builtins.elem codex-desktop config.environment.systemPackages;
+    assert builtins.elem native config.environment.systemPackages;
+    assert !(builtins.elem codex-desktop config.environment.systemPackages);
     assert builtins.elem "tss" config.users.users.tester.extraGroups;
     pkgs.runCommand "codex-desktop-nixos-module" { } ''
       echo ${builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath} >$out

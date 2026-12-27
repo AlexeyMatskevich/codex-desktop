@@ -122,6 +122,46 @@ nix run github:AlexeyMatskevich/codex-desktop          # the app
 nix run github:AlexeyMatskevich/codex-desktop#codex    # the CLI
 ```
 
+## Native app control (experimental)
+
+Set `programs.codex-desktop.nativeComputerUse.enable = true;` and rebuild.
+Quit ChatGPT completely once, then start it as usual from the menu, with
+`chatgpt` or by opening a `codex://` link. Each uses the same desktop entry
+or executable. Opening another link forwards it to the running instance.
+
+In a new local Codex chat, ask it to list windows with `cua.listWindows()`,
+open a disposable test window with `cua.getApp({windowId})` and read its
+buttons. Cancel or let the dialog time out to deny access.
+
+- **Wayland** uses AT-SPI even if XWayland is also available. The first
+  request asks to list application names and window titles.
+  Reading a window's contents or operating it requires permission for that
+  window in this worker. A title change requires a new selection and approval.
+  Each action needs a visible element from a fresh
+  `getAXState()`. Use `click(index)` for a primary action or
+  `typeText(text, index)` for an editable field. The app must publish an
+  accessibility tree. Check desktop accessibility settings if the list is
+  empty. Controls marked as password fields are skipped, but apps may
+  expose other sensitive data. This mode has no screenshots, coordinate
+  input, global shortcuts or automatic X11 fallback.
+- **X11** uses the bundled Linux Sky binary. The permission prompt covers
+  the **whole X display** for the worker, including screenshots, pointer,
+  keyboard and clipboard. Only approve on a display you are willing to
+  share. Native Wayland windows are outside that display.
+
+The launcher uses Desktop's `CODEX_NODE_REPL_PATH` setting and the bundled
+`@oai/sky/service` in the existing Computer Use worker. It requires Desktop's
+local unified browser tool to be available. It leaves the app archive, CLI
+and installed plugins intact and adds no server or network port. A
+private file in `/run/user/$UID` conveys display locations while the launcher
+holds a lock. Only workers descended from this launch can opt in, including
+those started from its integrated terminal. A CLI started outside Desktop
+remains unaffected by the cached worker path. The launcher depends on
+the upstream worker configuration and may need updates for new builds.
+
+This feature is independent of `nativeWayland`, which selects how Desktop
+itself draws its windows.
+
 ## Provenance
 
 Neither chain has an unauthenticated link in it.
@@ -273,6 +313,7 @@ The module's options, under `programs.codex-desktop`:
 | --- | --- | --- |
 | `enable` | `false` | Install the app |
 | `fhs` | `true` | Run it in the FHS environment; `false` installs `codex-desktop-unwrapped` |
+| `nativeComputerUse.enable` | `false` | Enable [native app control in ChatGPT](#native-app-control-experimental) |
 | `nativeWayland` | `false` | Start on native Wayland in a Wayland session (experimental upstream), from the next login; sets `CODEX_DESKTOP_NATIVE_WAYLAND` |
 | `package` | this flake's | The app package |
 | `codex.enable` | `true` | Install the CLI at the app's build |
@@ -342,9 +383,6 @@ store path.
   `/usr/share/alsa/alsa.conf` and does not understand NixOS's ALSA
   configuration. Voice and dictation in the app are unaffected; they use
   Chromium's audio.
-- **Computer Use** ships in the `.deb` but is not available on Linux yet
-  (OpenAI's docs; the app only enables it on macOS). Its helper is patched
-  like everything else, so nothing should be needed when it arrives.
 - **The TUI's terminal resume** relaunches the CLI's resolved store path, not
   the `codex` wrapper, so a resumed session runs without the wrapper's
   bubblewrap on `PATH` and falls back to the bundled one.

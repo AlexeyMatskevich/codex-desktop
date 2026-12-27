@@ -44,6 +44,12 @@ in
       '';
     };
 
+    nativeComputerUse.enable = lib.mkEnableOption ''
+      experimental app control in the regular ChatGPT desktop launcher.
+      On Wayland, ask to list accessible windows and then ask per window.
+      On X11, ask for access to the entire X display
+    '';
+
     nativeWayland = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -147,7 +153,14 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        environment.systemPackages = [ cfg.package ];
+        environment.systemPackages = [
+          (
+            if cfg.nativeComputerUse.enable then
+              self.lib.withNativeComputerUse system cfg.package
+            else
+              cfg.package
+          )
+        ];
 
         assertions = [
           {

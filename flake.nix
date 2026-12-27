@@ -41,6 +41,9 @@
     {
       overlays.default = overlay;
 
+      lib.withNativeComputerUse =
+        system: codex-desktop: (pkgsFor system).callPackage ./nix/native { inherit codex-desktop; };
+
       packages = forAllSystems (
         system:
         let
