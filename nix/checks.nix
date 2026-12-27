@@ -16,11 +16,6 @@ in
 {
   inherit codex-desktop codex-desktop-unwrapped codex;
 
-  native-computer-use = import ./native/check.nix {
-    inherit pkgs;
-    native = self.packages.${system}.codex-desktop-native;
-  };
-
   # The version in sources.json has to be the version inside the archive,
   # otherwise the flake pins a label rather than a release. The app reports
   # its version from package.json in app.asar, and its updater reads
@@ -251,7 +246,6 @@ in
             programs.codex-desktop = {
               enable = true;
               nativeWayland = true;
-              nativeComputerUse.enable = true;
               remoteControl.users = [ "tester" ];
               codex.settings.model = "gpt-5.5-codex";
             };
@@ -264,7 +258,6 @@ in
     # the system has to get the very package the binary cache holds.
     assert config.environment.sessionVariables.CODEX_DESKTOP_NATIVE_WAYLAND == "1";
     assert builtins.elem codex-desktop config.environment.systemPackages;
-    assert builtins.elem self.packages.${system}.codex-desktop-native config.environment.systemPackages;
     assert builtins.elem "tss" config.users.users.tester.extraGroups;
     pkgs.runCommand "codex-desktop-nixos-module" { } ''
       echo ${builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath} >$out
