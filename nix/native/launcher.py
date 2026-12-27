@@ -38,19 +38,21 @@ def native_env(env, runtime, helper, backend):
             or env.get("NODE_REPL_NODE_PATH") != str(runtime / "bin/node")
             or env.get("OAI_SKY_CONFIG_PATH") or env.get("OAI_SKY_LINUX_BIN")):
         return env
-    if not env.get("NODE_REPL_TRUSTED_SERVICES") or not env.get("NODE_REPL_TOOL_OVERRIDES"):
+    try:
+        services = json.loads(env["NODE_REPL_TRUSTED_SERVICES"])
+        if services != {"browser": "@oai/browser-desktop/service"}:
+            return env
+        overrides = json.loads(env["NODE_REPL_TOOL_OVERRIDES"])
+        js = overrides["tools"]["js"]
+        if js["description"].count(DISABLED) != 1:
+            return env
+        guidance = GUIDANCE[backend] + " If access is denied, stop and report that to the user."
+        js["description"] = js["description"].replace(DISABLED, guidance)
+        for section in js.get("description_sections") or []:
+            section["text"] = section["text"].replace(DISABLED, guidance)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        # Upstream worker schemas can change independently of this launcher.
         return env
-    services = json.loads(env["NODE_REPL_TRUSTED_SERVICES"])
-    if services != {"browser": "@oai/browser-desktop/service"}:
-        return env
-    overrides = json.loads(env["NODE_REPL_TOOL_OVERRIDES"])
-    js = overrides["tools"]["js"]
-    if js["description"].count(DISABLED) != 1:
-        return env
-    guidance = GUIDANCE[backend] + " If access is denied, stop and report that to the user."
-    js["description"] = js["description"].replace(DISABLED, guidance)
-    for section in js.get("description_sections") or []:
-        section["text"] = section["text"].replace(DISABLED, guidance)
     services["sky"] = "@oai/sky/service"
     return dict(env, CUA_REPL_ENABLED_SURFACES="browser,computer",
                 NODE_REPL_TRUSTED_SERVICES=json.dumps(services),

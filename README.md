@@ -141,7 +141,8 @@ Desktop and launch ordinary `chatgpt` to return to stock behavior.
 
 - **AT-SPI** exposes application names and window titles to the worker.
   Reading a window's contents or operating it requires permission for that
-  window in this worker. Each action needs an element from a fresh
+  window in this worker. A title change requires a new selection and approval.
+  Each action needs a visible element from a fresh
   `getAXState()`. Use `click(index)` for a primary action or
   `typeText(text, index)` for an editable field. The app must publish an
   accessibility tree. Check desktop accessibility settings if the list is
@@ -158,8 +159,9 @@ The launcher uses Desktop's `CODEX_NODE_REPL_PATH` setting and the bundled
 local unified browser tool to be available. It leaves the app archive, CLI
 and installed plugins intact and adds no server or network port. A
 private file in `/run/user/$UID` conveys display locations while the launcher
-holds a lock. A separate CLI process or a later run cannot activate the
-integration just by reusing the cached worker path. The launcher depends on
+holds a lock. Only workers descended from this launch can opt in, including
+those started from its integrated terminal. A CLI started outside Desktop
+remains unaffected by the cached worker path. The launcher depends on
 the upstream worker configuration and may need updates for new builds.
 
 This feature is independent of `nativeWayland`, which selects how Desktop

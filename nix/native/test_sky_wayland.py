@@ -17,6 +17,7 @@ def element(name, *kids):
     node.get_child_count.return_value = len(kids)
     node.get_child_at_index.side_effect = kids.__getitem__
     node.get_state_set.return_value.contains.side_effect = (
+        sky.Atspi.StateType.VISIBLE, sky.Atspi.StateType.SHOWING,
         sky.Atspi.StateType.ENABLED, sky.Atspi.StateType.EDITABLE
     ).__contains__
     for child in kids:
@@ -63,6 +64,21 @@ class DesktopTests(unittest.TestCase):
         self.window.get_name.return_value = "Changed"
         with self.assertRaises(sky.Unavailable):
             self.request("click", self.data)
+
+    def test_hidden_control(self):
+        self.observe()
+        self.button.get_state_set.return_value.contains.side_effect = (
+            sky.Atspi.StateType.VISIBLE, sky.Atspi.StateType.ENABLED
+        ).__contains__
+        with self.assertRaises(sky.Unavailable):
+            self.request("click", self.data)
+        self.button.do_action.assert_not_called()
+        self.assertEqual([], self.request("get_window_state", self.data)["ax_tree"]["children"])
+
+    def test_unavailable_sibling(self):
+        self.secret.clear_cache.side_effect = sky.GLib.Error("stale control")
+        self.observe()
+        self.secret.get_name.assert_not_called()
 
     def test_type_text(self):
         self.button.get_interfaces.return_value = ["Text", "EditableText"]

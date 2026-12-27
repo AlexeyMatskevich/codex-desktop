@@ -42,7 +42,10 @@ class LaunchTests(unittest.TestCase):
                    NODE_REPL_TOOL_OVERRIDES=json.dumps({"tools": {"js": {"description": launcher.DISABLED}}}),
                    CUA_REPL_CONFIRMATION_POLICY_CONFIG="unchanged")
         for change in ({"CUA_REPL_ENABLED_SURFACES": ""}, {"OAI_SKY_LINUX_BIN": "custom"},
-                       {"NODE_REPL_NODE_MODULE_DIRS": "/other"}, {"NODE_REPL_TRUSTED_SERVICES": "{}"}):
+                       {"NODE_REPL_NODE_MODULE_DIRS": "/other"}, {"NODE_REPL_TRUSTED_SERVICES": "{}"},
+                       {"NODE_REPL_TRUSTED_SERVICES": "invalid"},
+                       {"NODE_REPL_TOOL_OVERRIDES": '{"tools":{"js":null}}'},
+                       {"NODE_REPL_TOOL_OVERRIDES": "{}"}):
             previous = dict(env, **change)
             self.assertIs(launcher.native_env(previous, runtime, "helper", "atspi"), previous)
         native = launcher.native_env(env, runtime, "helper", "atspi")

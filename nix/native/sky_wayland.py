@@ -39,9 +39,18 @@ def confirm(dialog, app, title, pid):
 
 def children(node, limit):
     for i in range(min(node.get_child_count(), limit)):
-        child = node.get_child_at_index(i)
+        try:
+            child = node.get_child_at_index(i)
+        except GLib.Error:
+            continue
         if child is not None:
             yield child
+
+
+def visible(state):
+    return (state.contains(Atspi.StateType.VISIBLE)
+            and state.contains(Atspi.StateType.SHOWING)
+            and not state.contains(Atspi.StateType.DEFUNCT))
 
 
 def sensitive(node):
@@ -76,7 +85,7 @@ class Desktop:
                 for window in children(app, 128):
                     window.clear_cache()
                     states = window.get_state_set()
-                    if states.contains(Atspi.StateType.DEFUNCT):
+                    if not visible(states):
                         continue
                     title = window.get_name() or ""
                     key = (app, window, name, title, pid)
@@ -102,12 +111,11 @@ class Desktop:
                 return None
             node.clear_cache()
             state = node.get_state_set()
-            if state.contains(Atspi.StateType.DEFUNCT) or sensitive(node):
+            if not visible(state) or sensitive(node):
                 return None
             role = node.get_role_name()
             name = (node.get_name() or "")[:512]
             ref = f"atspi:{next(self.next_id)}"
-            targets[ref] = (node, role, name)
             states = [s for s in STATES if state.contains(getattr(Atspi.StateType, s.upper()))]
             out = dict(id=ref, role=role, name=name, states=states, children=[])
             interfaces = node.get_interfaces()
@@ -115,10 +123,14 @@ class Desktop:
                 out["value"] = Atspi.Text.get_text(node, 0, min(1024, node.get_character_count()))
             if "Action" in interfaces:
                 out["actions"] = [node.get_action_name(i) for i in range(min(20, node.get_n_actions()))]
+            targets[ref] = (node, role, name)
             for child in children(node, 512):
                 if len(targets) >= 1000 or time.monotonic() > deadline:
                     break
-                item = visit(child, depth + 1)
+                try:
+                    item = visit(child, depth + 1)
+                except GLib.Error:
+                    continue  # Controls can disappear during traversal.
                 if item is not None:
                     out["children"].append(item)
             return out
@@ -140,8 +152,8 @@ class Desktop:
             if parent is None:
                 break
             parent.clear_cache()
-            if parent.get_state_set().contains(Atspi.StateType.DEFUNCT) or sensitive(parent):
-                raise Unavailable("Stale or protected element")
+            if not visible(parent.get_state_set()) or sensitive(parent):
+                raise Unavailable("Hidden, stale or protected element")
             if parent == root:
                 break
             parent = parent.get_parent()
