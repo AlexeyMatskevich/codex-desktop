@@ -35,6 +35,7 @@
       overlay = final: prev: {
         codex-desktop-unwrapped = final.callPackage ./package.nix { codex-cli = final.codex; };
         codex-desktop = final.callPackage ./nix/fhs.nix { };
+        codex-desktop-native = final.callPackage ./nix/native { };
         codex = final.callPackage ./codex/package.nix { };
       };
     in
@@ -51,6 +52,7 @@
         in
         {
           inherit codex-desktop codex-desktop-unwrapped codex;
+          codex-desktop-native = pkgs.callPackage ./nix/native { inherit codex-desktop; };
           default = codex-desktop;
         }
       );

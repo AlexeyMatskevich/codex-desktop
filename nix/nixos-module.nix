@@ -44,6 +44,12 @@ in
       '';
     };
 
+    nativeComputerUse.enable = lib.mkEnableOption ''
+      the separate chatgpt-native launcher for experimental Linux app control.
+      Run it after quitting Desktop. It uses AT-SPI with a window prompt, or
+      the bundled X11 driver with a full-display prompt when given --x11
+    '';
+
     nativeWayland = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -176,6 +182,12 @@ in
 
       (lib.mkIf cfg.codex.enable {
         environment.systemPackages = [ cfg.codex.package ];
+      })
+
+      (lib.mkIf cfg.nativeComputerUse.enable {
+        environment.systemPackages = [
+          (self.packages.${system}.codex-desktop-native.override { codex-desktop = cfg.package; })
+        ];
       })
 
       (lib.mkIf cfg.nativeWayland {

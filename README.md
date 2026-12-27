@@ -25,6 +25,7 @@ environment, with the CLI pinned to the app.
 | Package | What it is |
 | --- | --- |
 | `codex-desktop` (default) | The app, started inside an FHS environment (`chatgpt`, also `codex-desktop`) |
+| `codex-desktop-native` | Optional `chatgpt-native` launcher for native app control in Codex chats |
 | `codex-desktop-unwrapped` | The same app as a bare store path, for those who would rather provide `/usr` themselves |
 | `codex` | The Codex CLI at the build the app ships, in OpenAI's own package layout |
 
@@ -111,7 +112,7 @@ use the overlay; this flake's own `packages` set that for themselves.
 
 ### Overlay
 
-`overlays.default` adds `codex-desktop`, `codex-desktop-unwrapped` and `codex`,
+`overlays.default` adds `codex-desktop`, `codex-desktop-native`, `codex-desktop-unwrapped` and `codex`,
 the last one in place of nixpkgs' `codex`, so anything in your configuration
 that refers to `pkgs.codex` gets the pinned build.
 
@@ -121,6 +122,48 @@ that refers to `pkgs.codex` gets the pinned build.
 nix run github:AlexeyMatskevich/codex-desktop          # the app
 nix run github:AlexeyMatskevich/codex-desktop#codex    # the CLI
 ```
+
+## Native app control (experimental)
+
+Fully quit the running desktop app first, including its tray process.
+Run one of these commands from the checkout, or install the separate
+`chatgpt-native` launcher with `programs.codex-desktop.nativeComputerUse.enable`.
+
+```bash
+nix run .#codex-desktop-native             # AT-SPI on Wayland or X11
+nix run .#codex-desktop-native -- --x11    # X11 and XWayland only
+```
+
+In a new local Codex chat, ask it to list windows with `cua.listWindows()`,
+open a disposable test window with `cua.getApp({windowId})` and read its
+buttons. Use the confirmation dialog to approve or cancel access. Quit
+Desktop and launch ordinary `chatgpt` to return to stock behavior.
+
+- **AT-SPI** exposes application names and window titles to the worker.
+  Reading a window's contents or operating it requires permission for that
+  window in this worker. Each action needs an element from a fresh
+  `getAXState()`. Use `click(index)` for a primary action or
+  `typeText(text, index)` for an editable field. The app must publish an
+  accessibility tree. Check desktop accessibility settings if the list is
+  empty. Controls marked as password fields are skipped, but apps may
+  expose other sensitive data. This mode has no screenshots, coordinate
+  input, global shortcuts or automatic X11 fallback.
+- **X11** uses the bundled Linux Sky binary. The permission prompt covers
+  the **whole X display** for the worker, including screenshots, pointer,
+  keyboard and clipboard. Only approve on a display you are willing to
+  share. Native Wayland windows are outside that display.
+
+The launcher uses Desktop's `CODEX_NODE_REPL_PATH` setting and the bundled
+`@oai/sky/service` in the existing Computer Use worker. It requires Desktop's
+local unified browser tool to be available. It leaves the app archive, CLI
+and installed plugins intact and adds no server or network port. A
+private file in `/run/user/$UID` conveys display locations while the launcher
+holds a lock. A separate CLI process or a later run cannot activate the
+integration just by reusing the cached worker path. The launcher depends on
+the upstream worker configuration and may need updates for new builds.
+
+This feature is independent of `nativeWayland`, which selects how Desktop
+itself draws its windows. It does not install the Skydive interface.
 
 ## Provenance
 
@@ -273,6 +316,7 @@ The module's options, under `programs.codex-desktop`:
 | --- | --- | --- |
 | `enable` | `false` | Install the app |
 | `fhs` | `true` | Run it in the FHS environment; `false` installs `codex-desktop-unwrapped` |
+| `nativeComputerUse.enable` | `false` | Also install [chatgpt-native](#native-app-control-experimental) |
 | `nativeWayland` | `false` | Start on native Wayland in a Wayland session (experimental upstream), from the next login; sets `CODEX_DESKTOP_NATIVE_WAYLAND` |
 | `package` | this flake's | The app package |
 | `codex.enable` | `true` | Install the CLI at the app's build |
@@ -323,6 +367,7 @@ you used Codex with that service before, stop it once with
 
 | Path | Closure |
 | --- | --- |
+| `codex-desktop-native` | Optional `chatgpt-native` launcher for native app control in Codex chats |
 | `codex-desktop-unwrapped` | 2.0 GiB: the app 1.2 GiB, the Codex CLI 476 MiB, dependencies 413 MiB |
 | `codex-desktop` (FHS) | 2.5 GiB: the above, plus the environment's Python, perl and libraries |
 | `codex` | 517 MiB, nearly all of it OpenAI's package |
@@ -342,9 +387,9 @@ store path.
   `/usr/share/alsa/alsa.conf` and does not understand NixOS's ALSA
   configuration. Voice and dictation in the app are unaffected; they use
   Chromium's audio.
-- **Computer Use** ships in the `.deb` but is not available on Linux yet
-  (OpenAI's docs; the app only enables it on macOS). Its helper is patched
-  like everything else, so nothing should be needed when it arrives.
+- **Skydive** is unavailable in the production Linux app. The optional
+  [native launcher](#native-app-control-experimental) supports native app
+  actions from ordinary Codex chats.
 - **The TUI's terminal resume** relaunches the CLI's resolved store path, not
   the `codex` wrapper, so a resumed session runs without the wrapper's
   bubblewrap on `PATH` and falls back to the bundled one.
