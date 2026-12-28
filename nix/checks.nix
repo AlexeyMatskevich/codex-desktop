@@ -21,6 +21,37 @@ in
     inherit pkgs native;
   };
 
+  # Verify the packaged desktop and its actual app-server interface both
+  # at startup and after a new project arrives while the app is open.
+  bridge-sidebar =
+    pkgs.runCommand "codex-desktop-bridge-sidebar"
+      {
+        nativeBuildInputs = with pkgs; [
+          xorg-server
+          dbus
+          python3
+        ];
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+        APP = "${codex-desktop-unwrapped}/bin/chatgpt";
+        CLI = "${codex}/bin/codex";
+      }
+      ''
+        export HOME="$TMPDIR/profile" XDG_RUNTIME_DIR="$TMPDIR/runtime"
+        export CODEX_HOME="$HOME/.codex"
+        mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+        Xvfb -displayfd 1 -nolisten tcp -screen 0 1152x768x24 >display &
+        display_pid=$!
+        trap 'kill "$display_pid" || true' EXIT
+        while [ ! -s display ]; do
+          kill -0 "$display_pid"
+          sleep 0.1
+        done
+        export DISPLAY=":$(cat display)"
+        timeout 150 dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
+          -- python3 ${./check-sidebar.py}
+        touch "$out"
+      '';
+
   # The version in sources.json has to be the version inside the archive,
   # otherwise the flake pins a label rather than a release. The app reports
   # its version from package.json in app.asar, and its updater reads

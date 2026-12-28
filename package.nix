@@ -3,6 +3,8 @@
   stdenv,
   fetchurl,
   autoPatchelfHook,
+  asar,
+  nodejs,
   dpkg,
   imagemagick,
   jq,
@@ -94,6 +96,8 @@ stdenv.mkDerivation (finalAttrs: {
 
   nativeBuildInputs = [
     autoPatchelfHook
+    asar
+    nodejs
     dpkg
     imagemagick
     jq
@@ -193,6 +197,16 @@ stdenv.mkDerivation (finalAttrs: {
 
     mkdir -p "$out/${appDir}" "$out/bin" "$out/share"
     cp -r usr/lib/chatgpt/. "$out/${appDir}/"
+
+    # Mirror app-server projects when Desktop discovers a local bridge chat.
+    # Repack only the JS archive. Keep native modules on their original paths.
+    node --test ${./nix/sidebar}/test-projects.cjs
+    archive="$out/${appDir}/resources/app.asar"
+    asar extract "$archive" "$TMPDIR/desktop-src"
+    node ${./nix/sidebar}/install.cjs "$TMPDIR/desktop-src"
+    asar pack "$TMPDIR/desktop-src" "$TMPDIR/sidebar.asar" --unpack '*.node'
+    diff -qr "$archive.unpacked" "$TMPDIR/sidebar.asar.unpacked"
+    mv "$TMPDIR/sidebar.asar" "$archive"
 
     # Chromium's Qt platform-theme shims, which it only dlopens under a Qt
     # desktop and which link Qt 5 and Qt 6. Without them it uses GTK, as it
